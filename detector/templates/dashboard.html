@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ransomware Behavior Detector</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+  <script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="page-width header-content">
+      <span class="product">Ransomware Behavior Detector</span>
+      <span class="connection" id="connection" role="status">Connecting</span>
+    </div>
+  </header>
+  <main class="page-width">
+    <div class="heading">
+      <h1>File activity</h1>
+      <p class="folder">{{ root }}</p>
+    </div>
+    <section class="summary" aria-label="Current detection status">
+      <article class="panel risk-panel" id="risk-panel">
+        <h2>Current risk</h2>
+        <div class="metric" id="risk" role="status">Waiting</div>
+        <div class="secondary">Score <strong id="score">—</strong> · High risk at {{ rules.high_score }}</div>
+      </article>
+      <article class="panel">
+        <h2>Files written</h2>
+        <div class="metric" id="writes">—</div>
+        <div class="secondary">Rule triggers at {{ rules.write_files }} files</div>
+      </article>
+      <article class="panel">
+        <h2>Files renamed</h2>
+        <div class="metric" id="renames">—</div>
+        <div class="secondary">Rule triggers at {{ rules.rename_files }} files</div>
+      </article>
+      <article class="panel">
+        <h2>Entropy increases</h2>
+        <div class="metric" id="entropy_changes">—</div>
+        <div class="secondary">At least {{ rules.entropy_increase }} bits/byte per file</div>
+      </article>
+    </section>
+    <p class="window-note">Risk metrics cover the latest {{ rules.window_seconds }} seconds.</p>
+    <div class="main-grid">
+      <section class="panel chart-panel" aria-labelledby="chart-title">
+        <header class="panel-header">
+          <div>
+            <h2 id="chart-title">Event volume</h2>
+            <p>Events per second over the last minute</p>
+          </div>
+          <span class="chart-counter" id="event-total">0 events</span>
+        </header>
+        <div class="chart-frame">
+          <div class="ticks" aria-hidden="true"><span id="chart-max">1</span><span>0</span></div>
+          <div id="chart" class="chart" role="img" aria-label="Waiting for event data"></div>
+        </div>
+        <div class="chart-labels" aria-hidden="true"><span>60s ago</span><span>30s ago</span><span>Now</span></div>
+      </section>
+      <section class="panel alerts-panel" aria-labelledby="alerts-title">
+        <header class="panel-header">
+          <div>
+            <h2 id="alerts-title">Recent alerts</h2>
+            <p>Expand an alert to see the rules and files involved.</p>
+          </div>
+        </header>
+        <div id="alerts" class="alerts"><p class="empty">No alerts recorded.</p></div>
+      </section>
+    </div>
+    <section class="panel events-panel" aria-labelledby="events-title">
+      <header class="panel-header">
+        <div>
+          <h2 id="events-title">Event history</h2>
+          <p>Latest 30 file events</p>
+        </div>
+      </header>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Time</th><th scope="col">Action</th><th scope="col">File</th><th scope="col">Entropy change</th></tr></thead>
+          <tbody id="events"><tr><td colspan="4" class="empty">Waiting for file activity.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
