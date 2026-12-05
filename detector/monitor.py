@@ -4,7 +4,8 @@ import logging
 import os
 import stat
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from hashlib import sha256
 from pathlib import Path
 from threading import Lock
 from uuid import uuid4
@@ -16,11 +17,12 @@ from .scoring import Event, Rules, Scorer, shannon_entropy
 from .storage import History
 
 SAMPLE_BYTES = 4096
+CANARY_MAX_BYTES = 65536
 LEVELS = {"normal": 0, "suspicious": 1, "high": 2}
 
 
 class Monitor(FileSystemEventHandler):
-    def __init__(self, root: Path, database: Path, rules: Rules):
+    def __init__(self, root: Path, database: Path, rules: Rules, *, canaries=()):
         self.root = root.resolve(strict=True)
         if not self.root.is_dir():
             raise ValueError("The monitored path must be a directory.")
@@ -29,6 +31,8 @@ class Monitor(FileSystemEventHandler):
             raise ValueError("Store the event database outside the monitored directory.")
         self.history = History(database, self.root)
         self.scorer = Scorer(rules)
+        self.canary_paths = tuple(canaries)
+        self.canary_hashes: dict[str, bytes] = {}
         self.samples: dict[str, float] = {}
         self.file_ids: dict[str, str] = {}
         self.last_alert: dict[str, float] = {}
@@ -38,6 +42,14 @@ class Monitor(FileSystemEventHandler):
         self.error: str | None = None
 
     def __enter__(self):
+        for path in self.canary_paths:
+            if path.is_absolute() or ".." in path.parts:
+                raise ValueError("Canary paths must be relative to the watched directory.")
+            relative = self.relative_path(str(self.root / path))
+            fingerprint = self.canary_fingerprint(relative) if relative else None
+            if fingerprint is None or fingerprint == b"":
+                raise ValueError(f"Canary {path} must be a readable regular file of at most 64 KiB.")
+            self.canary_hashes[os.path.normcase(relative)] = fingerprint
         self.history.close_incident()
         for folder, _, filenames in os.walk(self.root):
             for filename in filenames:
@@ -89,33 +101,65 @@ class Monitor(FileSystemEventHandler):
                 self.error = f"{type(error).__name__}: {error}"
                 logging.exception("Could not process a file event")
 
-    def handle_event(self, kind: str, source: str | None, destination: str | None):
-        if kind == "deleted" or (kind == "moved" and destination is None):
-            if source is not None:
-                self.samples.pop(source, None)
-                self.file_ids.pop(source, None)
-            return
-        if source is None and destination is None:
-            return
+    def canary_fingerprint(self, path: str) -> bytes | None:
+        target = self.root / path
+        try:
+            if not target.resolve(strict=True).is_relative_to(self.root):
+                return None
+            if not stat.S_ISREG(target.lstat().st_mode):
+                return None
+            with target.open("rb") as stream:
+                contents = stream.read(CANARY_MAX_BYTES + 1)
+        except (OSError, RuntimeError):
+            return None
+        if len(contents) > CANARY_MAX_BYTES:
+            return b""
+        return sha256(contents).digest()
 
-        now = time.time()
-        if kind == "moved" and source is not None:
+    def canary_change(self, kind, source, destination):
+        expected = self.canary_hashes.get(os.path.normcase(source)) if source is not None else None
+        if expected is not None and kind in ("deleted", "moved"):
+            return source, "deleted" if kind == "deleted" else "renamed"
+        path = destination or source
+        expected = self.canary_hashes.get(os.path.normcase(path)) if path is not None else None
+        if expected is not None:
+            current = self.canary_fingerprint(path)
+            if current is not None and current != expected:
+                return path, "content changed"
+        return None, None
+
+    def handle_event(self, kind: str, source: str | None, destination: str | None):
+        canary_path, canary_change = self.canary_change(kind, source, destination)
+        if kind == "deleted" or (kind == "moved" and destination is None):
+            if source is None:
+                return
+            self.samples.pop(source, None)
+            file_id = self.file_ids.pop(source, None)
+            if canary_change is None:
+                return
+            event = Event(time.time(), "deleted" if kind == "deleted" else "moved out", source,
+                          file_id=file_id)
+        elif source is None and destination is None:
+            return
+        elif kind == "moved" and source is not None:
             previous_sample = self.samples.pop(source, None)
             file_id = self.file_ids.pop(source, None) or uuid4().hex
             self.file_ids[destination] = file_id
             self.samples.pop(destination, None)
             self.update_sample(destination, previous_sample)
-            event = Event(now, "renamed", source, destination, file_id=file_id)
+            event = Event(time.time(), "renamed", source, destination, file_id=file_id)
         else:
             path = destination or source
             if path not in self.file_ids:
                 self.file_ids[path] = uuid4().hex
             previous_sample = self.samples.get(path)
             current_sample = self.update_sample(path)
-            event = Event(now, "created" if kind == "moved" else kind,
+            event = Event(time.time(), "created" if kind == "moved" else kind,
                           path, entropy_before=previous_sample, entropy_after=current_sample,
                           file_id=self.file_ids[path])
 
+        event = replace(event, canary_path=canary_path, canary_change=canary_change)
+        now = event.timestamp
         previous = self.scorer.assess(now)
         self.scorer.add(event)
         current = self.scorer.assess(now)

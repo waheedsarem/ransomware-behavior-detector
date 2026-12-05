@@ -12,7 +12,10 @@ def create_app(monitor: Monitor) -> Flask:
 
     @app.get("/")
     def dashboard():
-        return render_template("dashboard.html", root=monitor.root, rules=monitor.scorer.rules)
+        return render_template(
+            "dashboard.html", root=monitor.root, rules=monitor.scorer.rules,
+            canary_count=len(monitor.canary_hashes),
+        )
 
     @app.get("/api/status")
     def status():

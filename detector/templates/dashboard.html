@@ -18,6 +18,7 @@
     <div class="heading">
       <h1>File activity</h1>
       <p class="folder">{{ root }}</p>
+      {% if canary_count %}<p class="window-note">{{ canary_count }} registered canary file{% if canary_count != 1 %}s{% endif %}</p>{% endif %}
     </div>
     <section class="summary" aria-label="Current detection status">
       <article class="panel risk-panel" id="risk-panel">

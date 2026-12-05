@@ -138,7 +138,8 @@ async function loadIncident(id, body) {
         const delta = event.entropy_before !== null && event.entropy_after !== null
           ? ` · entropy ${event.entropy_before.toFixed(2)} → ${event.entropy_after.toFixed(2)} bits/byte`
           : "";
-        entries.append(element("li", `${formatTime(event.timestamp)} · ${event.kind} ${event.path}${rename}${delta}`));
+        const canary = event.canary_change ? ` · Canary ${event.canary_change}: ${event.canary_path}` : "";
+        entries.append(element("li", `${formatTime(event.timestamp)} · ${event.kind} ${event.path}${rename}${delta}${canary}`));
       }
       file.append(entries);
       timeline.append(file);

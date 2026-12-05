@@ -56,6 +56,8 @@ class Event:
     entropy_before: float | None = None
     entropy_after: float | None = None
     file_id: str | None = None
+    canary_path: str | None = None
+    canary_change: str | None = None
 
     @property
     def entropy_delta(self):
@@ -109,6 +111,7 @@ class Scorer:
         renames = {}
         entropy_changes = {}
         rewrite_renames = {}
+        canary_changes = {}
         new_files = set()
         rewritten = set()
         for event in self.events:
@@ -126,6 +129,8 @@ class Scorer:
                     rewrite_renames[identity] = name
             if event.entropy_delta is not None and event.entropy_delta >= rules.entropy_increase:
                 entropy_changes[identity] = event.path
+            if event.canary_path is not None:
+                canary_changes[event.canary_path] = event.canary_path
 
         signals = tuple(
             Signal(label, len(paths), threshold, weight, tuple(sorted(set(paths.values()))))
@@ -135,6 +140,7 @@ class Scorer:
                 ("Sample entropy increased", entropy_changes, rules.entropy_files, rules.entropy_weight),
                 ("Existing files rewritten then renamed", rewrite_renames,
                  rules.rewrite_rename_files, rules.rewrite_rename_weight),
+                ("Canary file changed", canary_changes, 1, rules.high_score),
             )
             if len(paths) >= threshold
         )
