@@ -2,7 +2,7 @@
 
 const byId = (id) => document.getElementById(id);
 const levels = { normal: "Normal", suspicious: "Suspicious", high: "High risk" };
-const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "medium" });
+const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 let lastEvent;
 let lastAlert;
 
