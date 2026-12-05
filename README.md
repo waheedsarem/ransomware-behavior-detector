@@ -13,9 +13,9 @@ New-Item -ItemType Directory -Force .\demo-sandbox
 .\.venv\Scripts\python.exe -m detector --watch .\demo-sandbox
 ```
 
-Open [the local dashboard](http://127.0.0.1:5000). The monitor watches the selected folder and its subfolders. Use Ctrl+C to stop it.
+Open [the local dashboard](http://127.0.0.1:5050). The monitor watches the selected folder and its subfolders. Use Ctrl+C to stop it.
 
-The SQLite history defaults to `events.sqlite` in the working directory. Keep it outside the watched folder and use a separate database for each monitored directory. Use `--database` to choose a different file or `--port` to select another local port.
+The SQLite history defaults to `events.sqlite` in the working directory. Keep it outside the watched folder and use a separate database for each monitored directory. Use `--database` to choose a different file or `--port` to select another local port, for example `--port 5051` if port 5050 is already in use.
 
 ## Classroom demo
 
