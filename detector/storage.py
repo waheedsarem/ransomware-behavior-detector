@@ -19,7 +19,7 @@ class History:
                 CREATE TABLE IF NOT EXISTS monitor (root TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS events (
                     id INTEGER PRIMARY KEY, timestamp REAL NOT NULL, kind TEXT NOT NULL,
-                    path TEXT NOT NULL, destination TEXT, entropy_before REAL, entropy_after REAL
+                    path TEXT NOT NULL, destination TEXT, entropy_before REAL, entropy_after REAL, file_id TEXT
                 );
                 CREATE TABLE IF NOT EXISTS alerts (
                     id INTEGER PRIMARY KEY, timestamp REAL NOT NULL, level TEXT NOT NULL,
@@ -32,6 +32,8 @@ class History:
             stored_root = db.execute("SELECT root FROM monitor").fetchone()["root"]
             if Path(stored_root) != root:
                 raise ValueError(f"This database belongs to {stored_root}. Choose a separate database.")
+            if "file_id" not in {column["name"] for column in db.execute("PRAGMA table_info(events)")}:
+                db.execute("ALTER TABLE events ADD COLUMN file_id TEXT")
 
     @contextmanager
     def connection(self):
@@ -46,10 +48,10 @@ class History:
     def record(self, event: Event, alert: Assessment | None):
         with self.connection() as db:
             db.execute(
-                """INSERT INTO events (timestamp, kind, path, destination, entropy_before, entropy_after)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO events (timestamp, kind, path, destination, entropy_before, entropy_after, file_id)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (event.timestamp, event.kind, event.path, event.destination,
-                 event.entropy_before, event.entropy_after),
+                 event.entropy_before, event.entropy_after, event.file_id),
             )
             if alert is not None:
                 db.execute(

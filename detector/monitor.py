@@ -7,6 +7,7 @@ import time
 from dataclasses import asdict
 from pathlib import Path
 from threading import Lock
+from uuid import uuid4
 
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
@@ -29,6 +30,7 @@ class Monitor(FileSystemEventHandler):
         self.history = History(database, self.root)
         self.scorer = Scorer(rules)
         self.samples: dict[str, float] = {}
+        self.file_ids: dict[str, str] = {}
         self.last_alert: dict[str, float] = {}
         self.lock = Lock()
         self.observer = Observer()
@@ -87,6 +89,7 @@ class Monitor(FileSystemEventHandler):
         if kind == "deleted" or (kind == "moved" and destination is None):
             if source is not None:
                 self.samples.pop(source, None)
+                self.file_ids.pop(source, None)
             return
         if source is None and destination is None:
             return
@@ -94,14 +97,20 @@ class Monitor(FileSystemEventHandler):
         now = time.time()
         if kind == "moved" and source is not None:
             previous_sample = self.samples.pop(source, None)
+            file_id = self.file_ids.pop(source, None) or uuid4().hex
+            self.file_ids[destination] = file_id
+            self.samples.pop(destination, None)
             self.update_sample(destination, previous_sample)
-            event = Event(now, "renamed", source, destination)
+            event = Event(now, "renamed", source, destination, file_id=file_id)
         else:
             path = destination or source
+            if path not in self.file_ids:
+                self.file_ids[path] = uuid4().hex
             previous_sample = self.samples.get(path)
             current_sample = self.update_sample(path)
             event = Event(now, "created" if kind == "moved" else kind,
-                          path, entropy_before=previous_sample, entropy_after=current_sample)
+                          path, entropy_before=previous_sample, entropy_after=current_sample,
+                          file_id=self.file_ids[path])
 
         previous = self.scorer.assess(now)
         self.scorer.add(event)

@@ -38,7 +38,11 @@ class MonitorTests(unittest.TestCase):
                 else:
                     self.fail(f"Expected a live rename event, got {snapshot}")
             reopened = Monitor(root, database, rules)
-            self.assertTrue(reopened.history.snapshot(time.time())["alerts"])
+            snapshot = reopened.history.snapshot(time.time())
+            self.assertTrue(snapshot["alerts"])
+            rewrite = next(event for event in snapshot["events"] if event["kind"] == "modified")
+            moved = next(event for event in snapshot["events"] if event["kind"] == "renamed")
+            self.assertEqual(rewrite["file_id"], moved["file_id"])
 
     def test_rejects_database_inside_monitored_root(self):
         with tempfile.TemporaryDirectory() as temp:

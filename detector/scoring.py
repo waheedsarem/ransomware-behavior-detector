@@ -13,10 +13,12 @@ class Rules:
     write_files: int = 12
     rename_files: int = 8
     entropy_files: int = 5
+    rewrite_rename_files: int = 5
     entropy_increase: float = 1.5
     write_weight: int = 2
-    rename_weight: int = 2
+    rename_weight: int = 1
     entropy_weight: int = 2
+    rewrite_rename_weight: int = 2
     suspicious_score: int = 2
     high_score: int = 4
     alert_cooldown: float = 5.0
@@ -53,6 +55,7 @@ class Event:
     destination: str | None = None
     entropy_before: float | None = None
     entropy_after: float | None = None
+    file_id: str | None = None
 
     @property
     def entropy_delta(self):
@@ -86,6 +89,7 @@ class Assessment:
     writes: int
     renames: int
     entropy_changes: int
+    rewrite_renames: int
     signals: tuple[Signal, ...]
 
 
@@ -101,23 +105,36 @@ class Scorer:
         rules = self.rules
         while self.events and self.events[0].timestamp <= now - rules.window_seconds:
             self.events.popleft()
-        writes = set()
-        renames = set()
-        entropy_changes = set()
+        writes = {}
+        renames = {}
+        entropy_changes = {}
+        rewrite_renames = {}
+        new_files = set()
+        rewritten = set()
         for event in self.events:
+            identity = event.file_id or event.path
+            if event.kind == "created":
+                new_files.add(identity)
             if event.kind in ("created", "modified"):
-                writes.add(event.path)
+                writes[identity] = event.path
+            if event.kind == "modified" and identity not in new_files:
+                rewritten.add(identity)
             if event.kind == "renamed":
-                renames.add(event.destination or event.path)
+                name = event.destination or event.path
+                renames[identity] = name
+                if identity in rewritten and identity not in new_files:
+                    rewrite_renames[identity] = name
             if event.entropy_delta is not None and event.entropy_delta >= rules.entropy_increase:
-                entropy_changes.add(event.path)
+                entropy_changes[identity] = event.path
 
         signals = tuple(
-            Signal(label, len(paths), threshold, weight, tuple(sorted(paths)))
+            Signal(label, len(paths), threshold, weight, tuple(sorted(set(paths.values()))))
             for label, paths, threshold, weight in (
                 ("Rapid file writes", writes, rules.write_files, rules.write_weight),
                 ("File rename burst", renames, rules.rename_files, rules.rename_weight),
                 ("Sample entropy increased", entropy_changes, rules.entropy_files, rules.entropy_weight),
+                ("Existing files rewritten then renamed", rewrite_renames,
+                 rules.rewrite_rename_files, rules.rewrite_rename_weight),
             )
             if len(paths) >= threshold
         )
@@ -127,4 +144,6 @@ class Scorer:
             level = "high"
         elif score >= rules.suspicious_score:
             level = "suspicious"
-        return Assessment(level, score, len(writes), len(renames), len(entropy_changes), signals)
+        return Assessment(
+            level, score, len(writes), len(renames), len(entropy_changes), len(rewrite_renames), signals
+        )
