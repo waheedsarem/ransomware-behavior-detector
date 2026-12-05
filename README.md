@@ -19,19 +19,21 @@ The SQLite history defaults to `events.sqlite` in the working directory. Keep it
 
 ## Classroom demo
 
-Keep the dashboard running. In a second PowerShell terminal in the same repository, run these commands individually and let the current risk return to **Normal** between scenarios.
+Keep the dashboard running with the default rules. In a second PowerShell terminal in the same repository, run `.\demo.ps1` for a guided walkthrough. To run the scenarios individually, use the commands below and let the current risk return to **Normal** between them.
 
 ```powershell
 .\.venv\Scripts\python.exe -m detector.demo normal --watch .\demo-sandbox
-.\.venv\Scripts\python.exe -m detector.demo entropy-burst --watch .\demo-sandbox
+.\.venv\Scripts\python.exe -m detector.demo backup --watch .\demo-sandbox
 .\.venv\Scripts\python.exe -m detector.demo rename-burst --watch .\demo-sandbox
+.\.venv\Scripts\python.exe -m detector.demo entropy-burst --watch .\demo-sandbox
 ```
 
 1. **Normal edit.** One disposable file changes. The busy-folder thresholds stay below their trigger points.
-2. **Entropy burst.** Sixteen fixtures start with one repeated byte. A deterministic test pattern replaces their contents, changing the sampled entropy from roughly 0 to 8 bits per byte. Expand the high-risk alert to show the write and entropy rules.
-3. **Rename burst.** The simulator updates and renames its own fixtures. Expand the high-risk alert to show the write and rename rules.
+2. **Staged backup.** New files are copied to staging paths and renamed. The write and rename rules peak at 3 points, which is **Suspicious**.
+3. **Rewrite and rename burst.** Existing fixtures change and are renamed. The matching sequences add 2 points, so the incident peaks at 5 points, which is **High risk**. Open the incident to show both events under the same file.
+4. **Entropy burst.** A deterministic test pattern changes the fixtures' sampled entropy from roughly 0 to 8 bits per byte. Open the 4-point **High risk** incident to show the write and entropy rules and the underlying readings.
 
-The demo creates its own temporary subdirectory and cleans up the generated files. Fixture creation can briefly trigger the write rule. The demo waits for these initial events to expire before running the selected scenario. Recent alerts remain visible after the risk returns to normal.
+The demo creates its own temporary subdirectory and cleans up the generated files. Fixture creation can briefly trigger the write rule. The demo waits for these initial events to expire before running the selected scenario. Incidents and alerts remain visible after the risk returns to normal.
 
 ## Rules and evaluation
 

@@ -8,42 +8,45 @@ The evaluation compares ordinary file edits, benign bulk activity, and two simul
 
 ## Default-rule results
 
-| Workload | Label | High-risk alerts |
-|---|---|---:|
-| One ordinary edit | Benign | 0 of 3 |
-| Bulk copy | Benign | 0 of 3 |
-| Backup with staged file renames | Benign | 3 of 3 |
-| Simulated write and rename burst | Suspicious | 3 of 3 |
-| Simulated write and entropy burst | Suspicious | 3 of 3 |
+| Workload | Label | Previous scoring | Current scoring |
+|---|---|---:|---:|
+| One ordinary edit | Benign | 0 of 3 | 0 of 3 |
+| Bulk copy | Benign | 0 of 3 | 0 of 3 |
+| Backup with staged file renames | Benign | 3 of 3 | 0 of 3 |
+| Simulated write and rename burst | Suspicious | 3 of 3 | 3 of 3 |
+| Simulated write and entropy burst | Suspicious | 3 of 3 | 3 of 3 |
 
-| Metric | Result |
-|---|---:|
-| True positives / false negatives | 6 / 0 |
-| False positives / true negatives | 3 / 6 |
-| Recall | 100% |
-| Precision | 66.7% |
-| False-positive rate | 33.3% |
-| Median true-positive time to alert | 299.9 ms |
-| Mean process CPU usage during trials | 14.88% of one logical CPU |
-| Peak observed process memory | 25.71 MiB RSS |
-| Largest rise from pre-workload process memory | 0.18 MiB RSS |
+| Metric | Previous scoring | Current scoring |
+|---|---:|---:|
+| True positives / false negatives | 6 / 0 | 6 / 0 |
+| False positives / true negatives | 3 / 6 | 0 / 9 |
+| Recall | 100% | 100% |
+| Precision | 66.7% | 100% |
+| False-positive rate | 33.3% | 0% |
+| Median true-positive time to alert | 307.1 ms | 276.2 ms |
+| Mean process CPU usage during trials | 19.01% | 17.99% |
+| Peak observed process memory | 25.82 MiB RSS | 26.11 MiB RSS |
+| Largest rise from pre-workload process memory | 0.27 MiB RSS | 0.13 MiB RSS |
 
-CPU and memory cover the evaluation process, which includes the monitor, fixture operations, and metric collection. The Flask server and browser were outside these measurements. Alert latency runs from the start of a workload to the triggering event's recorded timestamp. These small synthetic tests measure the prototype on this workload.
+CPU percentages are relative to one logical CPU. CPU and memory cover the evaluation process, including the monitor, fixture operations, and metric collection. The Flask server and browser were outside these measurements. Alert latency runs from workload onset to the triggering event's recorded timestamp. The 30 runs measure these specific synthetic workloads, and the observed latency difference is too small a sample to establish a general speed improvement.
 
-## Threshold sensitivity
+## Effect of file correlation
 
-The backup run earned the same four points as the write-and-rename burst. Raising the high-risk threshold to five requires all three equally weighted signals in the same window. In the second set of 15 trials, the stricter threshold produced zero high-risk alerts. It avoided all three backup false positives and missed all six simulated suspicious runs.
+The backup and simulated write-and-rename burst both produced writes and renames. Under the current scoring rules, staged backup files are created in the same window, so their writes and renames add up to 3 points. The simulated burst contains modifications and later renames of pre-existing files with matching identities, which adds another 2 points. The 4-point threshold stays unchanged. Entropy changes can also supply the points needed for a high-risk alert.
 
-To reproduce the comparison in PowerShell, create a rules override and run the evaluation again.
+To reproduce the previous scoring on these workloads with the current monitor, set the old rename weight and raise the correlation trigger above the number of fixtures. Then compare with the defaults.
 
 ```powershell
-'{"high_score": 5}' | Set-Content -Encoding ascii .\strict-rules.json
-.\.venv\Scripts\python.exe -m detector.evaluate --rules .\strict-rules.json --repeats 3
+'{"rename_weight": 2, "rewrite_rename_files": 1000}' | Set-Content -Encoding ascii .\previous-rules.json
+.\.venv\Scripts\python.exe -m detector.evaluate --rules .\previous-rules.json --repeats 3
+.\.venv\Scripts\python.exe -m detector.evaluate --repeats 3
 ```
 
 ## Limitations
 
 - Legitimate backups and other bulk operations can combine several rules. Entropy is also high for some compressed and binary files.
+- Session identities depend on observing the relevant file events. Replacements, moves outside the watched directory, and events the operating system does not deliver can break a sequence. Benign workloads that rewrite existing files and rename them can still trigger high risk.
+- Calibration describes the activity recorded at setup time. An unrepresentative baseline can raise the write or rename threshold too far. Use a fresh recording if the folder's ordinary workload changes.
 - Sampling reads the first 4 KiB of each eligible file. Changes beyond that prefix can escape the entropy rule, and an early event can arrive while a file is still being written. A file needs a readable earlier sample for the detector to calculate a change.
 - Activity below the thresholds or outside the selected folder can go undetected. The filesystem observer provides file events and does not attribute them to a process.
 - Initialization scans the selected directory before monitoring begins. Large trees increase startup time and the size of the in-memory sample cache. SQLite history grows as events accumulate.

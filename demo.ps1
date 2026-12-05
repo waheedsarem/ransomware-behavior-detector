@@ -30,8 +30,9 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     $steps = @(
         @{ Scenario = 'normal'; Title = 'Normal (low risk)'; Explain = 'One ordinary edit appears in Event history. Normal activity creates no alert.' }
-        @{ Scenario = 'bulk-copy'; Title = 'Suspicious'; Explain = 'Rapid file writes alone contribute 2 points. Open the Suspicious entry in Recent alerts.' }
-        @{ Scenario = 'entropy-burst'; Title = 'High risk'; Explain = 'Rapid file writes and rising entropy contribute 2 points each. Expand the 4-point High risk alert to show the affected files.' }
+        @{ Scenario = 'backup'; Title = 'Suspicious backup activity'; Explain = 'New files are copied to staging names and then renamed. Writes and renames reach 3 points.' }
+        @{ Scenario = 'rename-burst'; Title = 'High risk from related changes'; Explain = 'Existing files are rewritten and then renamed. Open the Incidents panel to see both events under the same file.' }
+        @{ Scenario = 'entropy-burst'; Title = 'High risk from rising entropy'; Explain = 'Rapid file writes and rising entropy contribute 2 points each. Expand the 4-point incident to see the entropy changes.' }
     )
     foreach ($step in $steps) {
         Write-Host ""
@@ -44,7 +45,7 @@ try {
         }
     }
     Write-Host ''
-    Write-Host 'Recent alerts keeps the results after the current score returns to Normal.'
+    Write-Host 'The Incidents panel keeps the timeline after the current score returns to Normal.'
 }
 finally {
     Pop-Location
