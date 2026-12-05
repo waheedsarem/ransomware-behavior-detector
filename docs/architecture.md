@@ -23,12 +23,15 @@ The scorer counts distinct observed file identities in the latest five seconds b
 | File rename burst | 8 distinct files renamed | 1 |
 | Sample entropy increased | 5 distinct file paths gained at least 1.5 bits per byte | 2 |
 | Existing files rewritten then renamed | 5 distinct files with both events in that order | 2 |
+| Canary file changed | 1 registered decoy changed, renamed, or deleted | Configured high-risk threshold |
 
 Scores of 0–1 are normal, 2–3 are suspicious, and 4 or more are high risk. Escalation creates an alert immediately. Activity at a sustained risk level can generate another alert after the configured cooldown. When events age out, the current score drops and historical alerts remain available.
 
 An incident starts when the score reaches suspicious and includes the events in the triggering window. It follows the activity while the score remains above normal, preserving the highest score, its triggering rules, and the last observed event. The timeline groups visible events by file identity, including previous names and entropy readings. Each incident API response includes the most recent 200 events and reports when older events were omitted from that response. SQLite retains the underlying event history.
 
 `GET /api/status` supplies the current risk, a minute of event volume, and recent incidents, alerts, and events. `GET /api/incidents/<id>` supplies the incident timeline. The dashboard checks once per second. Alert times reflect when the detector processed the triggering event.
+
+Canaries are opt-in. At startup the monitor takes an in-memory SHA-256 fingerprint of the complete contents of each registered file, limited to 64 KiB. File events at the registered path trigger a fingerprint comparison, and a rename or deletion of the registered path triggers directly. The SQLite history stores the decoy path and type of change. The rule supplies enough points to reach high risk even when the folder is otherwise quiet.
 
 ## Calibrating a folder
 

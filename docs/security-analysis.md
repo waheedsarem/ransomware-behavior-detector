@@ -42,11 +42,28 @@ To reproduce the previous scoring on these workloads with the current monitor, s
 .\.venv\Scripts\python.exe -m detector.evaluate --repeats 3
 ```
 
+## Canary comparison
+
+The same three workloads were run three times per mode. Both modes started with the same disposable decoy. The enabled mode registered it with the monitor.
+
+| Workload | High-risk alerts without canary | High-risk alerts with canary |
+|---|---:|---:|
+| Staged backup leaves decoy intact | 0 of 3 | 0 of 3 |
+| One edit changes the decoy | 0 of 3 | 3 of 3 |
+| Entropy burst touches other files only | 3 of 3 | 3 of 3 |
+
+The decoy-only edits had a median time to alert of 4.5 ms with registration enabled. The disabled runs produced no high-risk alert in the one-second observation period, so there is no corresponding latency. The entropy bursts that left the decoy intact used the existing write and entropy rules. Latency here measures detection in the local process. The dashboard refreshes separately.
+
+```powershell
+.\.venv\Scripts\python.exe -m detector.evaluate --compare-canary --repeats 3
+```
+
 ## Limitations
 
 - Legitimate backups and other bulk operations can combine several rules. Entropy is also high for some compressed and binary files.
 - Session identities depend on observing the relevant file events. Replacements, moves outside the watched directory, and events the operating system does not deliver can break a sequence. Benign workloads that rewrite existing files and rename them can still trigger high risk.
 - Calibration describes the activity recorded at setup time. An unrepresentative baseline can raise the write or rename threshold too far. Use a fresh recording if the folder's ordinary workload changes.
+- Canary detection depends on live file events and a readable file for fingerprint comparisons. Legitimate changes to a registered decoy can trigger high risk. Startup takes a fresh fingerprint, so changes made while monitoring was stopped are outside this check.
 - Sampling reads the first 4 KiB of each eligible file. Changes beyond that prefix can escape the entropy rule, and an early event can arrive while a file is still being written. A file needs a readable earlier sample for the detector to calculate a change.
 - Activity below the thresholds or outside the selected folder can go undetected. The filesystem observer provides file events and does not attribute them to a process.
 - Initialization scans the selected directory before monitoring begins. Large trees increase startup time and the size of the in-memory sample cache. SQLite history grows as events accumulate.

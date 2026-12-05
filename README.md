@@ -35,6 +35,25 @@ Keep the dashboard running with the default rules. In a second PowerShell termin
 
 The demo creates its own temporary subdirectory and cleans up the generated files. Fixture creation can briefly trigger the write rule. The demo waits for these initial events to expire before running the selected scenario. Incidents and alerts remain visible after the risk returns to normal.
 
+## Canary demo
+
+A canary is a disposable file reserved for detection. A content change, rename, or deletion of the registered file can trigger **High risk** on its own. Stop the existing dashboard with Ctrl+C before starting this separate demo.
+
+```powershell
+New-Item -ItemType Directory -Force .\demo-sandbox\canary-demo | Out-Null
+New-Item -ItemType File -Path .\demo-sandbox\canary-demo\class-decoy.txt -Value "Disposable classroom canary"
+.\.venv\Scripts\python.exe -m detector --watch .\demo-sandbox\canary-demo --database canary-demo.sqlite --canary class-decoy.txt
+```
+
+Open [the dashboard](http://127.0.0.1:5050) and check that one canary is registered. In a second PowerShell window, run a staged backup and wait for the current risk to return to Normal. Then make one edit to the decoy.
+
+```powershell
+.\.venv\Scripts\python.exe -m detector.demo backup --watch .\demo-sandbox\canary-demo
+Add-Content -LiteralPath .\demo-sandbox\canary-demo\class-decoy.txt -Value "Classroom test change"
+```
+
+Expand the high-risk incident and look for **Canary file changed** and the timeline entry for `class-decoy.txt`. Keep registered decoys out of normal workflows. Each one must be an existing readable regular file of at most 64 KiB. Use repeatable `--canary` options to register multiple paths relative to the watched directory. The detector takes a new fingerprint at startup.
+
 ## Rules and evaluation
 
 `rules.example.json` shows the default thresholds. Pass `--rules path\to\rules.json` to the monitor, demo, or evaluation command to override them. Omitted settings use the defaults.

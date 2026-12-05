@@ -14,7 +14,8 @@ from .demo import FIXTURE_COUNT, SCENARIOS, create_fixtures, run_scenario
 from .monitor import Monitor
 from .scoring import Rules
 
-SUSPICIOUS_SCENARIOS = {"rename-burst", "entropy-burst"}
+SUSPICIOUS_SCENARIOS = {"rename-burst", "entropy-burst", "canary-touch"}
+CANARY_SCENARIOS = ("backup", "canary-touch", "entropy-burst")
 
 
 @dataclass(frozen=True)
@@ -29,18 +30,26 @@ class Result:
     peak_rss_mib: float
 
 
-def run_trial(scenario: str, rules: Rules, observe_seconds: float, process: psutil.Process):
+def run_trial(scenario: str, rules: Rules, observe_seconds: float, process: psutil.Process,
+              *, canary_enabled: bool | None = None):
     with tempfile.TemporaryDirectory(prefix="detector-evaluation-") as temporary:
         parent = Path(temporary)
         root = parent / "watch"
         root.mkdir()
-        count = 1 if scenario == "normal" else FIXTURE_COUNT
+        count = 1 if scenario in ("normal", "canary-touch") else FIXTURE_COUNT
         fixtures = create_fixtures(root, count)
-        with Monitor(root, parent / "events.sqlite", rules) as monitor:
+        decoy = root / "decoy.txt"
+        if canary_enabled is not None:
+            decoy.write_bytes(b"Disposable baseline\n")
+        canaries = [Path(decoy.name)] if canary_enabled else []
+        with Monitor(root, parent / "events.sqlite", rules, canaries=canaries) as monitor:
             idle_rss = peak_rss = process.memory_info().rss
             process.cpu_percent()
             started_at = time.time()
-            run_scenario(scenario, fixtures)
+            if scenario == "canary-touch":
+                decoy.write_bytes(b"Disposable test change\n")
+            else:
+                run_scenario(scenario, fixtures)
             deadline = time.monotonic() + observe_seconds
             while time.monotonic() < deadline:
                 peak_rss = max(peak_rss, process.memory_info().rss)
@@ -92,25 +101,37 @@ def main():
     parser.add_argument("--repeats", type=int, default=3, help="number of trials per scenario")
     parser.add_argument("--rules", type=Path, help="JSON file containing rules overrides")
     parser.add_argument("--observe-seconds", type=float, default=1.0, help="observation after each workload")
+    parser.add_argument("--compare-canary", action="store_true",
+                        help="compare canary monitoring on and off using the same workloads")
     args = parser.parse_args()
     if args.repeats < 1 or not (0 < args.observe_seconds < float("inf")):
         parser.error("repeats and observation time must be positive and finite")
     try:
         rules = Rules.load(args.rules)
         process = psutil.Process()
-        results = [
-            run_trial(scenario, rules, args.observe_seconds, process)
-            for _ in range(args.repeats)
-            for scenario in SCENARIOS
-        ]
+        if args.compare_canary:
+            report = {}
+            for label, enabled in (("canary_disabled", False), ("canary_enabled", True)):
+                results = [
+                    run_trial(scenario, rules, args.observe_seconds, process, canary_enabled=enabled)
+                    for _ in range(args.repeats)
+                    for scenario in CANARY_SCENARIOS
+                ]
+                report[label] = {"summary": summarize(results), "trials": [asdict(row) for row in results]}
+        else:
+            results = [
+                run_trial(scenario, rules, args.observe_seconds, process)
+                for _ in range(args.repeats)
+                for scenario in SCENARIOS
+            ]
+            report = {"summary": summarize(results), "trials": [asdict(row) for row in results]}
     except (OSError, RuntimeError, TypeError, ValueError) as error:
         parser.exit(2, f"Evaluation failed. {error}\n")
     print(json.dumps({
         "high_risk_is_positive": True,
         "rules": asdict(rules),
         "observation_seconds": args.observe_seconds,
-        "summary": summarize(results),
-        "trials": [asdict(result) for result in results],
+        **report,
     }, indent=2))
 
 
