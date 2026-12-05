@@ -129,6 +129,25 @@ class History:
             ).fetchone()[0]
         return result
 
+    def window_counts(self, start: float, seconds: float, windows: int):
+        writes = [0] * windows
+        renames = [0] * windows
+        with self.connection() as db:
+            rows = db.execute(
+                """SELECT CAST((timestamp - :start) / :width AS INTEGER) AS bucket,
+                          COUNT(DISTINCT CASE WHEN kind IN ('created', 'modified')
+                                              THEN COALESCE(file_id, path) END) AS writes,
+                          COUNT(DISTINCT CASE WHEN kind = 'renamed'
+                                              THEN COALESCE(file_id, destination, path) END) AS renames
+                   FROM events WHERE timestamp >= :start AND timestamp < :end
+                   GROUP BY bucket""",
+                {"start": start, "width": seconds, "end": start + windows * seconds},
+            )
+            for row in rows:
+                writes[row["bucket"]] = row["writes"]
+                renames[row["bucket"]] = row["renames"]
+        return writes, renames
+
     @staticmethod
     def decode_incident(row):
         result = dict(row)

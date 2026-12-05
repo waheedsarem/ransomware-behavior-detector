@@ -37,6 +37,15 @@ The demo creates its own temporary subdirectory and cleans up the generated file
 
 `rules.example.json` shows the default thresholds. Pass `--rules path\to\rules.json` to the monitor, demo, or evaluation command to override them. Omitted settings use the defaults.
 
+To adapt the write and rename thresholds to a busy folder, measure its normal activity first. Use the folder normally during the recording and save the generated rules outside it.
+
+```powershell
+.\.venv\Scripts\python.exe -m detector.calibrate --watch .\demo-sandbox --duration 60 --output .\baseline-rules.json
+.\.venv\Scripts\python.exe -m detector --watch .\demo-sandbox --rules .\baseline-rules.json
+```
+
+Calibration uses five or more active windows per signal. When a signal has too little data, its current threshold carries over. Use the default rules for the classroom demo so its examples produce the documented scores.
+
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m detector.evaluate --repeats 3
