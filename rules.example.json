@@ -1,0 +1,13 @@
+{
+  "window_seconds": 5,
+  "write_files": 12,
+  "rename_files": 8,
+  "entropy_files": 5,
+  "entropy_increase": 1.5,
+  "write_weight": 2,
+  "rename_weight": 2,
+  "entropy_weight": 2,
+  "suspicious_score": 2,
+  "high_score": 4,
+  "alert_cooldown": 5
+}
