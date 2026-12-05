@@ -32,11 +32,13 @@ class Monitor(FileSystemEventHandler):
         self.samples: dict[str, float] = {}
         self.file_ids: dict[str, str] = {}
         self.last_alert: dict[str, float] = {}
+        self.incident_active = False
         self.lock = Lock()
         self.observer = Observer()
         self.error: str | None = None
 
     def __enter__(self):
+        self.history.close_incident()
         for folder, _, filenames in os.walk(self.root):
             for filename in filenames:
                 path = self.relative_path(str(Path(folder, filename)))
@@ -49,6 +51,8 @@ class Monitor(FileSystemEventHandler):
     def __exit__(self, *_exc):
         self.observer.stop()
         self.observer.join()
+        if self.incident_active:
+            self.history.close_incident(time.time())
 
     def relative_path(self, raw: str) -> str | None:
         if not raw:
@@ -119,7 +123,8 @@ class Monitor(FileSystemEventHandler):
         escalated = LEVELS[current.level] > LEVELS[previous.level]
         sustained = current.level == previous.level and now - last_alert >= self.scorer.rules.alert_cooldown
         alert = current if current.level != "normal" and (escalated or sustained) else None
-        self.history.record(event, alert)
+        self.history.record(event, alert, current, previous.level, self.scorer.events[0].timestamp)
+        self.incident_active = current.level != "normal"
         if alert is not None:
             self.last_alert[current.level] = now
 
@@ -132,7 +137,12 @@ class Monitor(FileSystemEventHandler):
 
     def status(self):
         with self.lock:
-            state = asdict(self.scorer.assess(time.time()))
+            now = time.time()
+            assessment = self.scorer.assess(now)
+            if self.incident_active and assessment.level == "normal":
+                self.history.close_incident(now)
+                self.incident_active = False
+            state = asdict(assessment)
             state["healthy"] = self.observer.is_alive() and self.error is None
             state["error"] = self.error
             return state

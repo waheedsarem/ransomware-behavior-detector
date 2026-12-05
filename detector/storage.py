@@ -25,6 +25,14 @@ class History:
                     id INTEGER PRIMARY KEY, timestamp REAL NOT NULL, level TEXT NOT NULL,
                     score INTEGER NOT NULL, signals TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS incidents (
+                    id INTEGER PRIMARY KEY,
+                    started_at REAL NOT NULL, last_seen_at REAL NOT NULL, closed_at REAL,
+                    first_event_id INTEGER NOT NULL, last_event_id INTEGER NOT NULL,
+                    level TEXT NOT NULL, peak_score INTEGER NOT NULL, signals TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS incidents_one_open
+                    ON incidents ((1)) WHERE closed_at IS NULL;
                 CREATE INDEX IF NOT EXISTS events_timestamp ON events (timestamp);
             """)
             db.execute("BEGIN IMMEDIATE")
@@ -45,9 +53,10 @@ class History:
         finally:
             db.close()
 
-    def record(self, event: Event, alert: Assessment | None):
+    def record(self, event: Event, alert: Assessment | None, assessment: Assessment,
+               previous_level: str, window_start: float):
         with self.connection() as db:
-            db.execute(
+            row = db.execute(
                 """INSERT INTO events (timestamp, kind, path, destination, entropy_before, entropy_after, file_id)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (event.timestamp, event.kind, event.path, event.destination,
@@ -59,11 +68,81 @@ class History:
                     (event.timestamp, alert.level, alert.score,
                      json.dumps([asdict(signal) for signal in alert.signals])),
                 )
+            if previous_level == "normal":
+                db.execute("UPDATE incidents SET closed_at = ? WHERE closed_at IS NULL", (event.timestamp,))
+            if assessment.level != "normal":
+                self.record_incident(db, row.lastrowid, event.timestamp, assessment, window_start)
+
+    def record_incident(self, db, event_id, timestamp, assessment, window_start):
+        incident = db.execute(
+            "SELECT id, peak_score FROM incidents WHERE closed_at IS NULL"
+        ).fetchone()
+        if incident is None:
+            first = db.execute(
+                """SELECT id, timestamp FROM events WHERE timestamp >= ? AND id <= ?
+                   ORDER BY timestamp, id LIMIT 1""",
+                (window_start, event_id),
+            ).fetchone()
+            db.execute(
+                """INSERT INTO incidents
+                   (started_at, last_seen_at, first_event_id, last_event_id, level, peak_score, signals)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (first["timestamp"], timestamp, first["id"], event_id, assessment.level,
+                 assessment.score, json.dumps([asdict(signal) for signal in assessment.signals])),
+            )
+        else:
+            db.execute(
+                "UPDATE incidents SET last_seen_at = ?, last_event_id = ? WHERE id = ?",
+                (timestamp, event_id, incident["id"]),
+            )
+            if assessment.score > incident["peak_score"]:
+                db.execute(
+                    "UPDATE incidents SET peak_score = ?, level = ?, signals = ? WHERE id = ?",
+                    (assessment.score, assessment.level,
+                     json.dumps([asdict(signal) for signal in assessment.signals]), incident["id"]),
+                )
+
+    def close_incident(self, timestamp: float | None = None):
+        with self.connection() as db:
+            db.execute(
+                "UPDATE incidents SET closed_at = COALESCE(?, last_seen_at) WHERE closed_at IS NULL",
+                (timestamp,),
+            )
+
+    def incident(self, incident_id: int):
+        with self.connection() as db:
+            db.execute("BEGIN")
+            incident = db.execute("SELECT * FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+            if incident is None:
+                return None
+            result = self.decode_incident(incident)
+            events = db.execute(
+                "SELECT * FROM events WHERE id BETWEEN ? AND ? ORDER BY id DESC LIMIT 201",
+                (incident["first_event_id"], incident["last_event_id"]),
+            ).fetchall()
+            result["timeline_truncated"] = len(events) > 200
+            result["events"] = [dict(row) for row in reversed(events[:200])]
+            result["file_count"] = db.execute(
+                """SELECT COUNT(DISTINCT COALESCE(file_id, path)) FROM events
+                   WHERE id BETWEEN ? AND ?""",
+                (incident["first_event_id"], incident["last_event_id"]),
+            ).fetchone()[0]
+        return result
+
+    @staticmethod
+    def decode_incident(row):
+        result = dict(row)
+        result["signals"] = json.loads(result["signals"])
+        return result
 
     def snapshot(self, now: float):
         with self.connection() as db:
+            db.execute("BEGIN")
             events = [dict(row) for row in db.execute("SELECT * FROM events ORDER BY id DESC LIMIT 30")]
             alerts = [dict(row) for row in db.execute("SELECT * FROM alerts ORDER BY id DESC LIMIT 20")]
+            incidents = [self.decode_incident(row) for row in db.execute(
+                "SELECT * FROM incidents ORDER BY id DESC LIMIT 10"
+            )]
             counts = [dict(row) for row in db.execute(
                 """SELECT CAST(timestamp AS INTEGER) AS second, COUNT(*) AS count
                    FROM events WHERE timestamp >= ?
@@ -72,4 +151,4 @@ class History:
             )]
         for alert in alerts:
             alert["signals"] = json.loads(alert["signals"])
-        return {"events": events, "alerts": alerts, "activity": counts}
+        return {"events": events, "alerts": alerts, "incidents": incidents, "activity": counts}

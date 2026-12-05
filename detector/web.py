@@ -2,7 +2,7 @@
 
 import time
 
-from flask import Flask, jsonify, render_template
+from flask import Flask, abort, jsonify, render_template
 
 from .monitor import Monitor
 
@@ -19,6 +19,15 @@ def create_app(monitor: Monitor) -> Flask:
         current = monitor.status()
         now = time.time()
         response = jsonify(now=now, status=current, **monitor.history.snapshot(now))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/api/incidents/<int:incident_id>")
+    def incident(incident_id):
+        result = monitor.history.incident(incident_id)
+        if result is None:
+            abort(404)
+        response = jsonify(result)
         response.headers["Cache-Control"] = "no-store"
         return response
 

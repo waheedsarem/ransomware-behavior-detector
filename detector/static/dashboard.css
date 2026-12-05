@@ -74,6 +74,15 @@ summary time { margin-left: 8px; color: var(--muted); }
 .alert-level[data-level="high"] { color: var(--critical); }
 .signal { margin: 0 9px 10px; font-size: .8rem; }
 .signal ul { margin: 4px 0 0; padding-inline-start: 20px; max-height: 120px; overflow: auto; overflow-wrap: anywhere; }
+.incidents-panel { margin-bottom: 14px; }
+.incidents { padding: 0 18px 12px; }
+.incident-body { padding: 4px 12px 12px; font-size: .875rem; }
+.incident-meta { color: var(--muted); margin-bottom: 8px; }
+.incident-rules { margin: 0 0 12px; padding-inline-start: 20px; }
+.file-timelines { max-height: 330px; overflow: auto; padding-inline-end: 8px; }
+.file-timeline { border-top: 1px solid var(--line); padding-block: 9px; overflow-wrap: anywhere; }
+.file-timeline h3 { font: 600 .86rem Consolas, monospace; margin: 0; }
+.file-timeline ol { margin: 4px 0 0; padding-inline-start: 20px; color: var(--muted); }
 .table-wrap { overflow: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: .875rem; }
 th { color: var(--muted); background: #f5f8f8; }
