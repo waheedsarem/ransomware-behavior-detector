@@ -1,75 +1,138 @@
 # Ransomware Behavior Detector
 
-A Windows-tested Python prototype that watches a directory, explains bursts of unusual file activity, and displays alerts in a local Flask dashboard. It combines rapid writes, rename bursts, and increases in sampled file entropy.
+A Python project that monitors a Windows folder and explains suspicious file activity in a local dashboard. It tracks rapid writes, renames of existing files, increases in file entropy, and changes to registered decoy files.
 
-## Start on Windows
+## 1. Set up the project
 
-Use Python 3.11 or newer. Run these commands in PowerShell from the repository folder.
+You need Windows, PowerShell, and Python 3.11 or newer. If you already have the repository, open its folder in PowerShell. For a fresh checkout, run:
+
+```powershell
+git clone https://github.com/waheedsarem/ransomware-behavior-detector.git
+cd ransomware-behavior-detector
+```
+
+From the repository folder, create a virtual environment, install the dependencies, and make a folder for disposable test files:
 
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-New-Item -ItemType Directory -Force .\demo-sandbox
-.\.venv\Scripts\python.exe -m detector --watch .\demo-sandbox
+New-Item -ItemType Directory -Force .\demo-sandbox | Out-Null
 ```
 
-Open [the local dashboard](http://127.0.0.1:5050). The monitor watches the selected folder and its subfolders. Use Ctrl+C to stop it.
+You only need to create the environment and install the dependencies once per checkout.
 
-The SQLite history defaults to `events.sqlite` in the working directory. Keep it outside the watched folder and use a separate database for each monitored directory. Use `--database` to choose a different file or `--port` to select another local port, for example `--port 5051` if port 5050 is already in use.
+## 2. Start the dashboard
 
-## Classroom demo
+1. In **Terminal 1**, start the monitor and leave the terminal running:
 
-Keep the dashboard running with the default rules. In a second PowerShell terminal in the same repository, run `.\demo.ps1` for a guided walkthrough. To run the scenarios individually, use the commands below and let the current risk return to **Normal** between them.
+   ```powershell
+   .\.venv\Scripts\python.exe -m detector --watch .\demo-sandbox
+   ```
+
+2. Open [http://127.0.0.1:5050](http://127.0.0.1:5050/) in Chrome. Check for **Monitoring live** and confirm the displayed path ends in `demo-sandbox`.
+3. Open **Terminal 2** in the same repository folder. Use it for the test commands below. Press **Ctrl+C** in Terminal 1 when you want to stop monitoring.
+
+If port 5050 is busy, add `--port 5051` to the startup command and open [port 5051](http://127.0.0.1:5051/). The default SQLite history file is `events.sqlite`. Keep the database outside the watched folder. When testing a different folder, choose a separate history file with `--database`.
+
+## 3. Test the four classroom scenarios
+
+Use the default rules for the scores below. For a guided demo, run `.\demo.ps1` in Terminal 2 and press **Enter** at each prompt. To test manually, run the following commands **one at a time**, waiting until **Current risk** returns to **Normal** before the next test.
+
+### 3.1 Normal edit
 
 ```powershell
 .\.venv\Scripts\python.exe -m detector.demo normal --watch .\demo-sandbox
+```
+
+Check **Event history** for the test file. This run should add no new alert.
+
+### 3.2 Suspicious staged backup
+
+```powershell
 .\.venv\Scripts\python.exe -m detector.demo backup --watch .\demo-sandbox
+```
+
+Open the **Suspicious** incident. The demo creates new files and renames them. The write and rename rules can add up to **3 points**.
+
+### 3.3 High-risk rewrite and rename
+
+```powershell
 .\.venv\Scripts\python.exe -m detector.demo rename-burst --watch .\demo-sandbox
+```
+
+Open the **High risk** incident. The demo changes existing test files and then renames them. The incident should peak at **5 points**. Expand it to see the modification and rename under the same file.
+
+### 3.4 High-risk entropy change
+
+```powershell
 .\.venv\Scripts\python.exe -m detector.demo entropy-burst --watch .\demo-sandbox
 ```
 
-1. **Normal edit.** One disposable file changes. The busy-folder thresholds stay below their trigger points.
-2. **Staged backup.** New files are copied to staging paths and renamed. The write and rename rules peak at 3 points, which is **Suspicious**.
-3. **Rewrite and rename burst.** Existing fixtures change and are renamed. The matching sequences add 2 points, so the incident peaks at 5 points, which is **High risk**. Open the incident to show both events under the same file.
-4. **Entropy burst.** A deterministic test pattern changes the fixtures' sampled entropy from roughly 0 to 8 bits per byte. Open the 4-point **High risk** incident to show the write and entropy rules and the underlying readings.
+Open the **4-point High risk** incident. Look for **Rapid file writes** and **Sample entropy increased**. The test data changes the sampled entropy from about 0 to 8 bits per byte.
 
-The demo creates its own temporary subdirectory and cleans up the generated files. Fixture creation can briefly trigger the write rule. The demo waits for these initial events to expire before running the selected scenario. Incidents and alerts remain visible after the risk returns to normal.
+The demo creates and cleans up disposable files. Preparing a batch can briefly trigger the write rule. The script waits for those setup events to leave the five-second scoring window before running the selected workload. **Incidents** retains the result after the live score returns to Normal.
 
-## Canary demo
+## 4. Test a canary file
 
-A canary is a disposable file reserved for detection. A content change, rename, or deletion of the registered file can trigger **High risk** on its own. Stop the existing dashboard with Ctrl+C before starting this separate demo.
+A canary is a disposable decoy. One content change, rename, or deletion can trigger High risk by itself.
 
-```powershell
-New-Item -ItemType Directory -Force .\demo-sandbox\canary-demo | Out-Null
-New-Item -ItemType File -Path .\demo-sandbox\canary-demo\class-decoy.txt -Value "Disposable classroom canary"
-.\.venv\Scripts\python.exe -m detector --watch .\demo-sandbox\canary-demo --database canary-demo.sqlite --canary class-decoy.txt
-```
+1. Stop the dashboard in Terminal 1 with **Ctrl+C**. In that same terminal, create a separate demo folder, create the decoy if it is missing, and start the monitor with the decoy registered:
 
-Open [the dashboard](http://127.0.0.1:5050) and check that one canary is registered. In a second PowerShell window, run a staged backup and wait for the current risk to return to Normal. Then make one edit to the decoy.
+   ```powershell
+   New-Item -ItemType Directory -Force .\demo-sandbox\canary-demo | Out-Null
+   $decoy = '.\demo-sandbox\canary-demo\class-decoy.txt'
+   if (!(Test-Path -LiteralPath $decoy)) {
+       New-Item -ItemType File -Path $decoy -Value 'Disposable classroom canary' | Out-Null
+   }
+   .\.venv\Scripts\python.exe -m detector --watch .\demo-sandbox\canary-demo --database canary-demo.sqlite --canary class-decoy.txt
+   ```
 
-```powershell
-.\.venv\Scripts\python.exe -m detector.demo backup --watch .\demo-sandbox\canary-demo
-Add-Content -LiteralPath .\demo-sandbox\canary-demo\class-decoy.txt -Value "Classroom test change"
-```
+2. Refresh the dashboard. It should show **1 registered canary file**.
+3. In Terminal 2, run the staged backup and wait for Current risk to return to Normal. The backup leaves the decoy intact:
 
-Expand the high-risk incident and look for **Canary file changed** and the timeline entry for `class-decoy.txt`. Keep registered decoys out of normal workflows. Each one must be an existing readable regular file of at most 64 KiB. Use repeatable `--canary` options to register multiple paths relative to the watched directory. The detector takes a new fingerprint at startup.
+   ```powershell
+   .\.venv\Scripts\python.exe -m detector.demo backup --watch .\demo-sandbox\canary-demo
+   ```
 
-## Rules and evaluation
+4. Edit just the decoy in Terminal 2:
 
-`rules.example.json` shows the default thresholds. Pass `--rules path\to\rules.json` to the monitor, demo, or evaluation command to override them. Omitted settings use the defaults.
+   ```powershell
+   Add-Content -LiteralPath .\demo-sandbox\canary-demo\class-decoy.txt -Value 'Classroom test change'
+   ```
 
-To adapt the write and rename thresholds to a busy folder, measure its normal activity first. Use the folder normally during the recording and save the generated rules outside it.
+5. Expand the new **High risk** incident. Look for **Canary file changed** and the timeline entry for `class-decoy.txt`.
 
-```powershell
-.\.venv\Scripts\python.exe -m detector.calibrate --watch .\demo-sandbox --duration 60 --output .\baseline-rules.json
-.\.venv\Scripts\python.exe -m detector --watch .\demo-sandbox --rules .\baseline-rules.json
-```
+A registered decoy must be an existing readable file of at most 64 KiB. Use one `--canary` option per file, with paths relative to the watched folder. The detector takes a fresh fingerprint at startup.
 
-Calibration uses five or more active windows per signal. When a signal has too little data, its current threshold carries over. Use the default rules for the classroom demo so its examples produce the documented scores.
+## 5. Test folder calibration
+
+Calibration measures ordinary activity and recommends write and rename thresholds. Stop the dashboard first so you can restart it with the resulting settings.
+
+1. Start a 60-second capture. Use a fresh output filename if `baseline-rules.json` already exists:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m detector.calibrate --watch .\demo-sandbox --duration 60 --output .\baseline-rules.json
+   ```
+
+2. While it runs, do ordinary work in the test folder, such as creating and editing disposable files at intervals. Each signal needs at least five active windows to recommend a threshold. Sparse activity keeps that signal's existing threshold.
+3. Load the generated settings and check the thresholds displayed on the dashboard:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m detector --watch .\demo-sandbox --rules .\baseline-rules.json
+   ```
+
+For the classroom scores in Step 3, start the dashboard without `--rules`. See [rules.example.json](rules.example.json) for the defaults.
+
+## 6. Run automated checks
+
+From the repository folder, run:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 .\.venv\Scripts\python.exe -m detector.evaluate --repeats 3
+.\.venv\Scripts\python.exe -m detector.evaluate --compare-canary --repeats 3
 ```
 
-The evaluation runs labeled workloads in temporary directories and prints JSON with per-trial outcomes, accuracy, alert latency, CPU usage, and memory usage. See [Architecture](docs/architecture.md) for the scoring model and [Security evaluation](docs/security-analysis.md) for measured results and limitations.
+The unit test command should end with **OK**. The evaluations create their own temporary test folders and print JSON results, including which workloads generated high-risk alerts and how long detection took. The canary comparison runs the same workloads with canary monitoring enabled and disabled.
+
+See [Architecture](docs/architecture.md) for how the detector works and [Security evaluation](docs/security-analysis.md) for the measured results and limitations.
